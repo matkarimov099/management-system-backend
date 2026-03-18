@@ -1,0 +1,250 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== ENUMS ====================
+
+enum Role {
+  ADMIN
+  DIRECTOR
+  MANAGER
+  TEAM_LEAD
+  DEVELOPER
+  CLIENT
+}
+
+enum JobPosition {
+  FULLSTACK_DEVELOPER
+  FRONTEND_DEVELOPER
+  BACKEND_DEVELOPER
+  ANDROID_DEVELOPER
+  IOS_DEVELOPER
+  AI_ENGINEER
+  DATA_ENGINEER
+  DESIGNER
+  PRODUCT_MANAGER
+  SECURITY_TECHNICIAN
+  NETWORK_ENGINEER
+  HR
+  CLIENT_MANAGER
+  CLIENT_MEMBER
+  OTHER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  PAUSED
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum IssueType {
+  EPIC
+  TASK
+  BUG
+}
+
+// ==================== MODELS ====================
+
+model Asset {
+  id          String   @id @default(uuid())
+  s3Key       String   @map("s3_key")
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  url         String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  userAvatar User?       @relation("UserAvatar")
+  taskAssets TaskAsset[]
+
+  @@map("assets")
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  users    User[]
+  projects Project[]
+
+  @@map("departments")
+}
+
+model User {
+  id                   String      @id @default(uuid())
+  username             String      @unique
+  password             String
+  firstname            String
+  lastname             String
+  passportSerialNumber String?     @map("passport_serial_number")
+  role                 Role
+  jobPosition          JobPosition @map("job_position")
+  status               UserStatus  @default(ACTIVE)
+  birthday             DateTime?   @db.Date
+  refreshToken         String?     @map("refresh_token")
+  createdAt            DateTime    @default(now()) @map("created_at")
+  updatedAt            DateTime    @updatedAt @map("updated_at")
+  deletedAt            DateTime?   @map("deleted_at")
+
+  // Foreign keys
+  departmentId String  @map("department_id")
+  assetId      String? @unique @map("asset_id")
+
+  // Relations
+  department         Department     @relation(fields: [departmentId], references: [id])
+  asset              Asset?         @relation("UserAvatar", fields: [assetId], references: [id])
+  teamMembers        TeamMember[]
+  createdTasks       Task[]         @relation("TaskCreator")
+  taskAssignees      TaskAssignee[]
+  uploadedTaskAssets TaskAsset[]    @relation("AssetUploader")
+
+  @@map("users")
+}
+
+model Team {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  members      TeamMember[]
+  projectTeams ProjectTeam[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  id     String  @id @default(uuid())
+  isLead Boolean @default(false) @map("is_lead")
+
+  // Foreign keys
+  teamId String @map("team_id")
+  userId String @map("user_id")
+
+  // Relations
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  key         String   @unique
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Foreign keys
+  departmentId String @map("department_id")
+
+  // Relations
+  department   Department    @relation(fields: [departmentId], references: [id])
+  projectTeams ProjectTeam[]
+  tasks        Task[]
+
+  @@map("projects")
+}
+
+model ProjectTeam {
+  id String @id @default(uuid())
+
+  // Foreign keys
+  projectId String @map("project_id")
+  teamId    String @map("team_id")
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, teamId])
+  @@map("project_teams")
+}
+
+model Task {
+  id             String       @id @default(uuid())
+  taskKey        String       @unique @map("task_key")
+  taskNumber     Int          @map("task_number")
+  title          String
+  documentNumber String?      @map("document_number")
+  description    String?
+  priority       TaskPriority
+  status         TaskStatus   @default(TODO)
+  issueType      IssueType    @map("issue_type")
+  startDate      DateTime     @default(now()) @map("start_date")
+  deadline       DateTime?
+  completedAt    DateTime?    @map("completed_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  // Foreign keys
+  projectId String @map("project_id")
+  creatorId String @map("creator_id")
+
+  // Relations
+  project   Project        @relation(fields: [projectId], references: [id])
+  creator   User           @relation("TaskCreator", fields: [creatorId], references: [id])
+  assignees TaskAssignee[]
+  assets    TaskAsset[]
+
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id         String   @id @default(uuid())
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  // Foreign keys
+  taskId String @map("task_id")
+  userId String @map("user_id")
+
+  // Relations
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@map("task_assignees")
+}
+
+model TaskAsset {
+  id         String   @id @default(uuid())
+  uploadedAt DateTime @default(now()) @map("uploaded_at")
+
+  // Foreign keys
+  taskId       String @map("task_id")
+  assetId      String @map("asset_id")
+  uploadedById String @map("uploaded_by")
+
+  // Relations
+  task       Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  asset      Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  uploadedBy User  @relation("AssetUploader", fields: [uploadedById], references: [id])
+
+  @@unique([taskId, assetId])
+  @@map("task_assets")
+}
